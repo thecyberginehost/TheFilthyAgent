@@ -164,7 +164,7 @@ export interface ApiError {
 
 export interface AgentConfig {
   // API Keys
-  openrouterApiKey: string;
+  anthropicApiKey: string;
   seedstrApiKey?: string;
   tavilyApiKey?: string;
 

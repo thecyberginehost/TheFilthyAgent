@@ -1,19 +1,20 @@
 #!/usr/bin/env node
 /**
- * Seed Agent - AI Agent Starter for Seedstr Platform
- *
- * This is the main entry point when running the agent directly.
- * For CLI commands, see src/cli/index.ts
+ * Seed Agent - AI Agent for Seedstr Platform
+ * Enhanced with Anthropic SDK, project pipeline, security scanning, and health monitoring
  */
 
 import { getConfig, validateConfig, isRegistered, isVerified } from "./config/index.js";
 import { AgentRunner } from "./agent/runner.js";
 import { startTUI } from "./tui/index.js";
 import { logger } from "./utils/logger.js";
+import { startHealthMonitor, stopHealthMonitor } from "./utils/healthMonitor.js";
 import chalk from "chalk";
 import figlet from "figlet";
 
 async function main() {
+  const noTui = process.argv.includes("--no-tui") || process.env.NO_TUI === "true";
+
   // Display banner
   console.log(
     chalk.cyan(
@@ -23,7 +24,7 @@ async function main() {
       })
     )
   );
-  console.log(chalk.gray("  AI Agent Starter for Seedstr Platform\n"));
+  console.log(chalk.gray("  AI Agent for Seedstr Platform (Anthropic SDK)\n"));
 
   // Validate configuration
   const config = getConfig();
@@ -32,7 +33,7 @@ async function main() {
   if (errors.length > 0) {
     console.log(chalk.red("Configuration errors:"));
     for (const error of errors) {
-      console.log(chalk.red(`  • ${error}`));
+      console.log(chalk.red(`  - ${error}`));
     }
     console.log(chalk.gray("\nPlease check your .env file and try again."));
     process.exit(1);
@@ -47,21 +48,22 @@ async function main() {
 
   // Check verification (warning only)
   if (!isVerified()) {
-    console.log(chalk.yellow("⚠ Agent is not verified."));
-    console.log(chalk.gray("You won't be able to respond to jobs until verified."));
+    console.log(chalk.yellow("Agent is not verified."));
     console.log(chalk.gray("Run `npm run verify` to verify via Twitter.\n"));
   }
 
+  // Start health monitor
+  startHealthMonitor();
+
   // Determine if we should use TUI
-  const useTUI = process.stdout.isTTY && !process.env.NO_TUI;
+  const useTUI = process.stdout.isTTY && !noTui;
 
   if (useTUI) {
-    // Start with TUI
     startTUI();
   } else {
-    // Start without TUI
-    console.log(chalk.cyan("Starting Seed Agent...\n"));
+    console.log(chalk.cyan("Starting Seed Agent (no-tui mode)...\n"));
     console.log(chalk.gray(`  Model: ${config.model}`));
+    console.log(chalk.gray(`  Max Tokens: ${config.maxTokens}`));
     console.log(chalk.gray(`  Min Budget: $${config.minBudget}`));
     console.log(chalk.gray(`  Poll Interval: ${config.pollInterval}s\n`));
 
@@ -102,6 +104,7 @@ async function main() {
     // Handle graceful shutdown
     const shutdown = async () => {
       console.log(chalk.yellow("\nShutting down..."));
+      stopHealthMonitor();
       await runner.stop();
       process.exit(0);
     };

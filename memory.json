@@ -1,0 +1,20 @@
+[
+  {
+    "promptType": "Write a 50-word product description for a hypothet",
+    "category": "text",
+    "scores": {},
+    "techniques": [],
+    "commonErrors": [],
+    "securityIssues": [],
+    "timestamp": "2026-03-06T06:14:05.743Z"
+  },
+  {
+    "promptType": "Create simple landing page",
+    "category": "project",
+    "scores": {},
+    "techniques": [],
+    "commonErrors": [],
+    "securityIssues": [],
+    "timestamp": "2026-03-06T06:16:41.423Z"
+  }
+]

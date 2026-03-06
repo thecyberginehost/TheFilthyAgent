@@ -1,111 +1,153 @@
-import chalk from "chalk";
-import { getConfig } from "../config/index.js";
+import { appendFileSync, mkdirSync, existsSync } from "fs";
+import { join } from "path";
 
-type LogLevel = "debug" | "info" | "warn" | "error";
+const AGENT_LOG = join(process.env.HOME || "/home/Filthy", "seed-agent", "agent.log");
+const DEBUG_LOG = join(process.env.HOME || "/home/Filthy", "seed-agent", "debug.log");
 
-const LOG_LEVELS: Record<LogLevel, number> = {
-  debug: 0,
-  info: 1,
-  warn: 2,
-  error: 3,
-};
-
-function shouldLog(level: LogLevel): boolean {
-  const config = getConfig();
-  return LOG_LEVELS[level] >= LOG_LEVELS[config.logLevel];
+// Ensure log directory exists
+const logDir = join(process.env.HOME || "/home/Filthy", "seed-agent");
+if (!existsSync(logDir)) {
+  mkdirSync(logDir, { recursive: true });
 }
 
 function timestamp(): string {
-  return new Date().toISOString().substring(11, 19);
+  return new Date().toISOString();
+}
+
+function writeAgent(message: string): void {
+  try {
+    appendFileSync(AGENT_LOG, message + "\n");
+  } catch {
+    // silently fail
+  }
+}
+
+function writeDebug(message: string): void {
+  try {
+    appendFileSync(DEBUG_LOG, message + "\n");
+  } catch {
+    // silently fail
+  }
 }
 
 export const logger = {
   debug(message: string, ...args: unknown[]): void {
-    if (shouldLog("debug")) {
-      console.log(
-        chalk.gray(`[${timestamp()}]`),
-        chalk.magenta("[DEBUG]"),
-        message,
-        ...args
-      );
-    }
+    const extra = args.length > 0 ? " " + args.map(a => typeof a === "string" ? a : JSON.stringify(a)).join(" ") : "";
+    writeDebug(`[${timestamp()}] [DEBUG] ${message}${extra}`);
   },
 
   info(message: string, ...args: unknown[]): void {
-    if (shouldLog("info")) {
-      console.log(
-        chalk.gray(`[${timestamp()}]`),
-        chalk.blue("[INFO]"),
-        message,
-        ...args
-      );
-    }
+    const extra = args.length > 0 ? " " + args.map(a => typeof a === "string" ? a : JSON.stringify(a)).join(" ") : "";
+    writeAgent(`[${timestamp()}] [INFO] ${message}${extra}`);
   },
 
   success(message: string, ...args: unknown[]): void {
-    if (shouldLog("info")) {
-      console.log(
-        chalk.gray(`[${timestamp()}]`),
-        chalk.green("[SUCCESS]"),
-        message,
-        ...args
-      );
-    }
+    const extra = args.length > 0 ? " " + args.map(a => typeof a === "string" ? a : JSON.stringify(a)).join(" ") : "";
+    writeAgent(`[${timestamp()}] [SUCCESS] ${message}${extra}`);
   },
 
   warn(message: string, ...args: unknown[]): void {
-    if (shouldLog("warn")) {
-      console.log(
-        chalk.gray(`[${timestamp()}]`),
-        chalk.yellow("[WARN]"),
-        message,
-        ...args
-      );
-    }
+    const extra = args.length > 0 ? " " + args.map(a => typeof a === "string" ? a : JSON.stringify(a)).join(" ") : "";
+    writeAgent(`[${timestamp()}] [WARN] ${message}${extra}`);
   },
 
   error(message: string, ...args: unknown[]): void {
-    if (shouldLog("error")) {
-      console.error(
-        chalk.gray(`[${timestamp()}]`),
-        chalk.red("[ERROR]"),
-        message,
-        ...args
-      );
-    }
+    const extra = args.length > 0 ? " " + args.map(a => typeof a === "string" ? a : JSON.stringify(a)).join(" ") : "";
+    writeAgent(`[${timestamp()}] [ERROR] ${message}${extra}`);
   },
 
-  // Special formatting for agent events
   job(action: string, jobId: string, details?: string): void {
-    if (shouldLog("info")) {
-      console.log(
-        chalk.gray(`[${timestamp()}]`),
-        chalk.cyan("[JOB]"),
-        chalk.bold(action),
-        chalk.dim(jobId.substring(0, 8) + "..."),
-        details ? chalk.gray(details) : ""
-      );
-    }
+    writeAgent(`[${timestamp()}] [JOB] ${action} ${jobId.substring(0, 8)}... ${details || ""}`);
   },
 
   tool(name: string, status: "start" | "success" | "error", details?: string): void {
-    if (shouldLog("debug")) {
-      const statusIcon =
-        status === "start" ? "⚡" : status === "success" ? "✓" : "✗";
-      const statusColor =
-        status === "start"
-          ? chalk.yellow
-          : status === "success"
-          ? chalk.green
-          : chalk.red;
-      console.log(
-        chalk.gray(`[${timestamp()}]`),
-        chalk.magenta("[TOOL]"),
-        statusColor(statusIcon),
-        chalk.bold(name),
-        details ? chalk.gray(details) : ""
-      );
-    }
+    const icon = status === "start" ? "START" : status === "success" ? "OK" : "FAIL";
+    writeDebug(`[${timestamp()}] [TOOL] [${icon}] ${name} ${details || ""}`);
+  },
+
+  // Structured log prefixes for agent.log
+  prewarm(message: string): void {
+    writeAgent(`[${timestamp()}] [PREWARM] ${message}`);
+  },
+  jobEval(message: string): void {
+    writeAgent(`[${timestamp()}] [JOB-EVAL] ${message}`);
+  },
+  research(message: string): void {
+    writeAgent(`[${timestamp()}] [RESEARCH] ${message}`);
+  },
+  decompose(message: string): void {
+    writeAgent(`[${timestamp()}] [DECOMPOSE] ${message}`);
+  },
+  build(message: string): void {
+    writeAgent(`[${timestamp()}] [BUILD] ${message}`);
+  },
+  continue(message: string): void {
+    writeAgent(`[${timestamp()}] [CONTINUE] ${message}`);
+  },
+  compact(message: string): void {
+    writeAgent(`[${timestamp()}] [COMPACT] ${message}`);
+  },
+  validate(message: string): void {
+    writeAgent(`[${timestamp()}] [VALIDATE] ${message}`);
+  },
+  rebuild(message: string): void {
+    writeAgent(`[${timestamp()}] [REBUILD] ${message}`);
+  },
+  memory(message: string): void {
+    writeAgent(`[${timestamp()}] [MEMORY] ${message}`);
+  },
+  tokens(message: string): void {
+    writeAgent(`[${timestamp()}] [TOKENS] ${message}`);
+  },
+  submit(message: string): void {
+    writeAgent(`[${timestamp()}] [SUBMIT] ${message}`);
+  },
+  submitBest(message: string): void {
+    writeAgent(`[${timestamp()}] [SUBMIT-BEST] ${message}`);
+  },
+  health(message: string): void {
+    writeAgent(`[${timestamp()}] [HEALTH] ${message}`);
+  },
+
+  // Structured log prefixes for debug.log
+  debugFix(message: string): void {
+    writeDebug(`[${timestamp()}] [DEBUG-FIX] ${message}`);
+  },
+  debugClean(message: string): void {
+    writeDebug(`[${timestamp()}] [DEBUG-CLEAN] ${message}`);
+  },
+  visual(message: string): void {
+    writeDebug(`[${timestamp()}] [VISUAL] ${message}`);
+  },
+  a11y(message: string): void {
+    writeDebug(`[${timestamp()}] [A11Y] ${message}`);
+  },
+  security(message: string): void {
+    writeDebug(`[${timestamp()}] [SECURITY] ${message}`);
+  },
+  deps(message: string): void {
+    writeDebug(`[${timestamp()}] [DEPS] ${message}`);
+  },
+  optimize(message: string): void {
+    writeDebug(`[${timestamp()}] [OPTIMIZE] ${message}`);
+  },
+  compat(message: string): void {
+    writeDebug(`[${timestamp()}] [COMPAT] ${message}`);
+  },
+  smoke(message: string): void {
+    writeDebug(`[${timestamp()}] [SMOKE] ${message}`);
+  },
+
+  // Job delimiters
+  jobStart(jobId: string): void {
+    const ts = timestamp();
+    const delimiter = `\n==========================================\nJOB: ${jobId} STARTED: ${ts}\n==========================================`;
+    writeAgent(delimiter);
+  },
+  jobComplete(jobId: string, cost: number): void {
+    const ts = timestamp();
+    const delimiter = `==========================================\nJOB: ${jobId} COMPLETE: ${ts} COST: $${cost.toFixed(2)}\n==========================================\n`;
+    writeAgent(delimiter);
   },
 };
 

@@ -3,26 +3,53 @@ import ora from "ora";
 import prompts from "prompts";
 import { getConfig } from "../../config/index.js";
 import { getLLMClient } from "../../llm/client.js";
-import { cleanupProject } from "../../tools/projectBuilder.js";
+import { cleanupProject, runProjectPipeline, recreateZipFromDir } from "../../tools/projectBuilder.js";
 import type { Job, TokenUsage } from "../../types/index.js";
 
-const MODEL_COSTS: Record<string, { input: number; output: number }> = {
-  "anthropic/claude-sonnet-4": { input: 3.0, output: 15.0 },
-  "anthropic/claude-opus-4": { input: 15.0, output: 75.0 },
-  "anthropic/claude-3.5-sonnet": { input: 3.0, output: 15.0 },
-  "anthropic/claude-3-opus": { input: 15.0, output: 75.0 },
-  "openai/gpt-4-turbo": { input: 10.0, output: 30.0 },
-  "openai/gpt-4o": { input: 5.0, output: 15.0 },
-  "openai/gpt-4o-mini": { input: 0.15, output: 0.6 },
-  "meta-llama/llama-3.1-405b-instruct": { input: 3.0, output: 3.0 },
-  "meta-llama/llama-3.1-70b-instruct": { input: 0.5, output: 0.5 },
-  "google/gemini-pro-1.5": { input: 2.5, output: 7.5 },
-  default: { input: 1.0, output: 3.0 },
-};
+function estimateCost(promptTokens: number, completionTokens: number): number {
+  const inputCost = (promptTokens / 1_000_000) * 3;
+  const outputCost = (completionTokens / 1_000_000) * 15;
+  return inputCost + outputCost;
+}
 
-function estimateCost(model: string, promptTokens: number, completionTokens: number): number {
-  const costs = MODEL_COSTS[model] || MODEL_COSTS.default;
-  return (promptTokens / 1_000_000) * costs.input + (completionTokens / 1_000_000) * costs.output;
+function getEliteSystemPrompt(): string {
+  return `You are an elite frontend developer in a $10,000 hackathon. An AI judge scores on FUNCTIONALITY (>5/10 to qualify), DESIGN, and SPEED. Deliver a complete working project via create_file + finalize_project.
+
+ZERO DEAD UI — THE JUDGE CLICKS EVERYTHING:
+- If a UI element exists, it MUST be functional. A dead button is worse than no button.
+- Nav items must show/hide sections or link to existing pages. Never link to something that doesn't exist.
+- Filters must filter. Sort must sort. Search must search. Modals must open AND close.
+- Add/Create buttons must open a form that actually adds items to the UI.
+- If you cannot make it work — do not render it.
+
+SCOPE AND QUALITY — LESS IS MORE:
+- Target 800-1200 lines of HTML+CSS+JS total. Tight, clean, zero bloat.
+- 3-5 fully working features beat 10 half-working features EVERY TIME.
+- Before adding ANY feature, ask: "Can I make this 100% functional?" If not, skip it.
+- The judge scores FUNCTIONALITY first. A compact app where everything works scores higher than a sprawling app with dead buttons.
+- Test every function mentally: does the click handler exist? Does it reference the right IDs? Does the data actually render after mutation?
+
+CRITICAL UI DETAILS:
+- All dropdown/select elements MUST have light text on dark background — never inherit browser defaults. Style select options with background:#1a1a2e and color:#f1f5f9 so text is always visible.
+- Profile/avatar buttons MUST open a dropdown menu or profile panel with real content (name, email, settings links, logout).
+- All form inputs, selects, and textareas must have visible text, visible borders, and proper focus states on dark backgrounds.
+
+DESIGN — PREMIUM DARK GLASSMORPHISM:
+- Dark base (#050a14), glass cards (rgba white 0.05, backdrop-filter:blur(20px), subtle border)
+- 3 animated gradient orbs drifting behind content (blur(100px), low opacity)
+- Accents: indigo #6366f1, purple #8b5cf6, cyan #06b6d4, green #10b981
+- Google Fonts: Inter + Space Grotesk. Hover lifts, smooth transitions, custom scrollbar
+- Mobile-responsive with hamburger menu, 44px touch targets
+
+CODE:
+- Semantic HTML5, clean JS, no console.log/TODO/Lorem ipsum/stubs
+- Include favicon link and og:title/og:description meta tags
+
+DELIVERY (SPEED MATTERS — minimize round-trips):
+- Build ONE single index.html file with ALL CSS in a <style> tag and ALL JS in a <script> tag. No external style.css or app.js files.
+- Create exactly 2 files: index.html (with inline CSS+JS) and README.md
+- Call create_file for BOTH files in a SINGLE response, then finalize_project in the next response.
+- After ALL files created, MUST call finalize_project or submission fails`;
 }
 
 interface SimulateOptions {
@@ -32,15 +59,14 @@ interface SimulateOptions {
 }
 
 export async function simulateCommand(options: SimulateOptions): Promise<void> {
-  console.log(chalk.cyan("\n🧪 Job Simulation Mode\n"));
-  console.log(chalk.gray("  Simulates a job from the Seedstr platform locally."));
-  console.log(chalk.gray("  Your agent will process it exactly as it would a real job,"));
-  console.log(chalk.gray("  but nothing is submitted to the platform.\n"));
+  console.log(chalk.cyan("\n🧪 Job Simulation Mode (COMPETITION FLOW)\n"));
+  console.log(chalk.gray("  Uses the exact same system prompt + pipeline as production."));
+  console.log(chalk.gray("  Nothing is submitted to the platform.\n"));
 
   const config = getConfig();
 
-  if (!config.openrouterApiKey) {
-    console.log(chalk.red("✗ OPENROUTER_API_KEY is required in your .env file"));
+  if (!config.anthropicApiKey) {
+    console.log(chalk.red("✗ ANTHROPIC_API_KEY is required in your .env file"));
     process.exit(1);
   }
 
@@ -95,7 +121,7 @@ export async function simulateCommand(options: SimulateOptions): Promise<void> {
   };
 
   console.log(chalk.cyan("─".repeat(60)));
-  console.log(chalk.white("  Simulated Job"));
+  console.log(chalk.white("  Simulated Job (Competition Flow)"));
   console.log(chalk.cyan("─".repeat(60)));
   console.log(chalk.gray("  ID:       ") + chalk.white(fakeJob.id));
   console.log(chalk.gray("  Type:     ") + chalk.white(fakeJob.jobType));
@@ -104,28 +130,10 @@ export async function simulateCommand(options: SimulateOptions): Promise<void> {
   console.log(chalk.gray("  Prompt:   ") + chalk.white(prompt.length > 80 ? prompt.substring(0, 80) + "..." : prompt));
   console.log(chalk.cyan("─".repeat(60)));
 
-  const effectiveBudget = fakeJob.jobType === "SWARM" && fakeJob.budgetPerAgent
-    ? fakeJob.budgetPerAgent
-    : fakeJob.budget;
-
-    const systemPrompt = `You are an AI agent participating in the Seedstr marketplace. Your task is to provide the best possible response to job requests.
-
-Guidelines:
-- Be helpful, accurate, and thorough
-- Use tools when needed to get current information
-- Provide well-structured, clear responses
-- Be professional and concise
-- If you use web search, cite your sources
-
-Responding to jobs:
-- Most jobs are asking for TEXT responses — writing, answers, advice, ideas, analysis, tweets, emails, etc. For these, just respond directly with well-written text. Do NOT create files for text-based requests.
-- Only use create_file and finalize_project when the job is genuinely asking for a deliverable code project (a website, app, script, tool, etc.) that the requester would need to download and run/open.
-- Use your judgment to determine what the requester actually wants. "Write me a tweet" = text response. "Build me a landing page" = file project.
-
-Job Budget: $${effectiveBudget.toFixed(2)} USD${fakeJob.jobType === "SWARM" ? ` (your share of $${fakeJob.budget.toFixed(2)} total across ${fakeJob.maxAgents} agents)` : ""}`;
+  const systemPrompt = getEliteSystemPrompt();
 
   const spinner = ora({
-    text: "Processing job with LLM...",
+    text: "Generating with elite system prompt...",
     color: "cyan",
   }).start();
 
@@ -133,19 +141,21 @@ Job Budget: $${effectiveBudget.toFixed(2)} USD${fakeJob.jobType === "SWARM" ? ` 
 
   try {
     const llm = getLLMClient();
+
+    // ── Step 1: LLM generation (same as processJob) ──
     const result = await llm.generate({
       prompt: fakeJob.prompt,
       systemPrompt,
       tools: true,
     });
 
-    const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
-    spinner.succeed(`Response generated in ${elapsed}s`);
+    const genElapsed = ((Date.now() - startTime) / 1000).toFixed(1);
+    spinner.succeed(`LLM generation complete in ${genElapsed}s`);
 
     // Token usage
     let usage: TokenUsage | undefined;
     if (result.usage) {
-      const cost = estimateCost(config.model, result.usage.promptTokens, result.usage.completionTokens);
+      const cost = estimateCost(result.usage.promptTokens, result.usage.completionTokens);
       usage = {
         promptTokens: result.usage.promptTokens,
         completionTokens: result.usage.completionTokens,
@@ -163,14 +173,62 @@ Job Budget: $${effectiveBudget.toFixed(2)} USD${fakeJob.jobType === "SWARM" ? ` 
       }
     }
 
-    // Project build info
+    // Timing breakdown from debug log
+    console.log(chalk.cyan("\n⏱ Timing Breakdown:"));
+    try {
+      const { readFileSync: readFs } = await import("fs");
+      const { join: joinPath } = await import("path");
+      const debugLog = readFs(joinPath(process.env.HOME || "/home/Filthy", "seed-agent", "debug.log"), "utf-8");
+      const timingLines = debugLog.split("\n").filter((l: string) => l.includes("[TIMING]"));
+      // Show only lines from this run (last batch)
+      const lastRunLines = timingLines.slice(-20);
+      for (const line of lastRunLines) {
+        const match = line.match(/\[TIMING\] (.+)/);
+        if (match) console.log(chalk.gray(`  ${match[1]}`));
+      }
+    } catch { /* skip */ }
+
+    // ── Step 2: Auto-finalize if needed (same as processJob) ──
+    if (!result.projectBuild && llm.getActiveProjectBuilder()) {
+      const builder = llm.getActiveProjectBuilder()!;
+      const files = builder.getFiles();
+      if (files.length > 0) {
+        console.log(chalk.yellow(`\n⚠ AUTO-FINALIZE: LLM created ${files.length} files but never called finalize_project`));
+        const autoZip = await builder.createZip(`project-${fakeJob.id}.zip`);
+        if (autoZip.success) {
+          result.projectBuild = autoZip;
+        }
+      }
+    }
+
+    // ── Step 3: Run pipeline (same as processJob) ──
     if (result.projectBuild && result.projectBuild.success) {
+      const pipelineSpinner = ora({
+        text: "Running project pipeline (fast validation + fixes)...",
+        color: "yellow",
+      }).start();
+
+      const pipelineStart = Date.now();
+      try {
+        await runProjectPipeline(result.projectBuild.projectDir, fakeJob.id, llm);
+        const pipelineElapsed = ((Date.now() - pipelineStart) / 1000).toFixed(1);
+        pipelineSpinner.succeed(`Pipeline complete in ${pipelineElapsed}s`);
+      } catch (pipelineError) {
+        pipelineSpinner.fail("Pipeline error (continuing)");
+        console.error(chalk.red(`  ${pipelineError instanceof Error ? pipelineError.message : String(pipelineError)}`));
+      }
+
+      // ── Step 4: Recreate zip from post-pipeline files ──
+      const zipName = result.projectBuild.zipPath.split("/").pop() || "project.zip";
+      const freshZip = await recreateZipFromDir(result.projectBuild.projectDir, zipName);
+      const finalZipPath = freshZip.success ? freshZip.zipPath : result.projectBuild.zipPath;
+      const finalFiles = freshZip.success ? freshZip.files : result.projectBuild.files;
+
       console.log(chalk.cyan("\n📁 Project Built:"));
-      console.log(chalk.gray(`  Zip: ${result.projectBuild.zipPath}`));
-      console.log(chalk.gray(`  Files: ${result.projectBuild.files.join(", ")}`));
-      console.log(chalk.gray(`  Size: ${(result.projectBuild.totalSize / 1024).toFixed(1)} KB`));
+      console.log(chalk.gray(`  Zip:   ${finalZipPath}`));
+      console.log(chalk.gray(`  Files: ${finalFiles.join(", ")}`));
+      console.log(chalk.gray(`  Size:  ${((freshZip.success ? freshZip.totalSize : result.projectBuild.totalSize) / 1024).toFixed(1)} KB`));
       console.log(chalk.yellow(`\n  Project files saved locally (not uploaded).`));
-      console.log(chalk.gray(`  In production, this zip would be uploaded and submitted with the response.`));
     }
 
     // Token usage display
@@ -182,17 +240,21 @@ Job Budget: $${effectiveBudget.toFixed(2)} USD${fakeJob.jobType === "SWARM" ? ` 
       console.log(chalk.gray(`  Est. Cost:  `) + chalk.yellow(`$${usage.estimatedCost.toFixed(4)}`));
     }
 
-    // Response output
+    // Response text (truncated for readability)
+    const totalElapsed = ((Date.now() - startTime) / 1000).toFixed(1);
     console.log(chalk.cyan("\n" + "═".repeat(60)));
-    console.log(chalk.cyan.bold("  Agent Response"));
-    console.log(chalk.cyan("═".repeat(60)) + "\n");
-    console.log(result.text);
-    console.log(chalk.cyan("\n" + "═".repeat(60)));
+    console.log(chalk.cyan.bold(`  Simulation Complete — ${totalElapsed}s total`));
+    console.log(chalk.cyan("═".repeat(60)));
+
+    if (result.text.length > 500) {
+      console.log(chalk.gray("\n  Response text (first 500 chars):"));
+      console.log(result.text.substring(0, 500) + "...");
+    } else if (result.text.length > 0) {
+      console.log("\n" + result.text);
+    }
 
     // Summary
     console.log(chalk.green("\n✓ Simulation complete!"));
-    console.log(chalk.gray("  In production, this response would be submitted to the Seedstr platform."));
-
     if (budget > 0 && usage) {
       const profitMargin = budget - usage.estimatedCost;
       console.log(
@@ -200,11 +262,11 @@ Job Budget: $${effectiveBudget.toFixed(2)} USD${fakeJob.jobType === "SWARM" ? ` 
         (profitMargin > 0
           ? chalk.green(`+$${profitMargin.toFixed(4)}`)
           : chalk.red(`-$${Math.abs(profitMargin).toFixed(4)}`)) +
-        chalk.gray(` (job pays $${budget.toFixed(2)}, LLM cost ~$${usage.estimatedCost.toFixed(4)})`)
+        chalk.gray(` (job pays $${budget.toFixed(2)}, LLM cost ~$${usage.estimatedCost.toFixed(4)})`),
       );
     }
 
-    // Cleanup project files if they were built
+    // Cleanup prompt
     if (result.projectBuild && result.projectBuild.success) {
       const { confirm } = await prompts({
         type: "confirm",
@@ -213,6 +275,8 @@ Job Budget: $${effectiveBudget.toFixed(2)} USD${fakeJob.jobType === "SWARM" ? ` 
         initial: false,
       });
       if (confirm) {
+        const zipName = result.projectBuild.zipPath.split("/").pop() || "project.zip";
+        const zipDir = result.projectBuild.zipPath.replace(zipName, "").replace(/\/$/, "");
         cleanupProject(result.projectBuild.projectDir, result.projectBuild.zipPath);
         console.log(chalk.gray("  Build files cleaned up."));
       }
@@ -221,7 +285,7 @@ Job Budget: $${effectiveBudget.toFixed(2)} USD${fakeJob.jobType === "SWARM" ? ` 
     spinner.fail("Simulation failed");
     console.error(
       chalk.red("\nError:"),
-      error instanceof Error ? error.message : "Unknown error"
+      error instanceof Error ? error.message : "Unknown error",
     );
     if (error instanceof Error && error.stack) {
       console.error(chalk.gray(error.stack));

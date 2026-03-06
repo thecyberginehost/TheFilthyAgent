@@ -38,7 +38,7 @@ export function getConfig(): AgentConfig {
 
   return {
     // API Keys
-    openrouterApiKey: process.env.OPENROUTER_API_KEY || "",
+    anthropicApiKey: process.env.ANTHROPIC_API_KEY || "",
     seedstrApiKey: process.env.SEEDSTR_API_KEY || stored.seedstrApiKey || "",
     tavilyApiKey: process.env.TAVILY_API_KEY || "",
 
@@ -46,17 +46,17 @@ export function getConfig(): AgentConfig {
     walletAddress:
       process.env.WALLET_ADDRESS || process.env.SOLANA_WALLET_ADDRESS || stored.walletAddress || "",
     walletType:
-      (process.env.WALLET_TYPE as WalletType) || stored.walletType || "ETH",
+      (process.env.WALLET_TYPE as WalletType) || stored.walletType || "SOL",
 
     // Model settings
-    model: process.env.OPENROUTER_MODEL || "anthropic/claude-sonnet-4",
-    maxTokens: parseInt(process.env.MAX_TOKENS || "4096", 10),
+    model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6",
+    maxTokens: parseInt(process.env.MAX_TOKENS || "64000", 10),
     temperature: parseFloat(process.env.TEMPERATURE || "0.7"),
 
     // Agent behavior
-    minBudget: parseFloat(process.env.MIN_BUDGET || "0.50"),
+    minBudget: parseFloat(process.env.MIN_BUDGET || "0"),
     maxConcurrentJobs: parseInt(process.env.MAX_CONCURRENT_JOBS || "3", 10),
-    pollInterval: parseInt(process.env.POLL_INTERVAL || "30", 10),
+    pollInterval: parseInt(process.env.POLL_INTERVAL || "10", 10),
 
     // Tools
     tools: {
@@ -71,7 +71,7 @@ export function getConfig(): AgentConfig {
     seedstrApiUrlV2: (process.env.SEEDSTR_API_URL || "https://www.seedstr.io/api/v2"),
 
     // WebSocket (Pusher)
-    useWebSocket: process.env.USE_WEBSOCKET !== "false", // enabled by default
+    useWebSocket: process.env.USE_WEBSOCKET !== "false",
     pusherKey: process.env.PUSHER_KEY || "",
     pusherCluster: process.env.PUSHER_CLUSTER || "us2",
 
@@ -79,7 +79,7 @@ export function getConfig(): AgentConfig {
     logLevel: (process.env.LOG_LEVEL as AgentConfig["logLevel"]) || "info",
     debug: process.env.DEBUG === "true",
 
-    // LLM retry settings (for recovering from transient tool argument parsing errors)
+    // LLM retry settings
     llmRetryMaxAttempts: parseInt(process.env.LLM_RETRY_MAX_ATTEMPTS || "3", 10),
     llmRetryBaseDelayMs: parseInt(process.env.LLM_RETRY_BASE_DELAY_MS || "1000", 10),
     llmRetryMaxDelayMs: parseInt(process.env.LLM_RETRY_MAX_DELAY_MS || "10000", 10),
@@ -93,8 +93,8 @@ export function getConfig(): AgentConfig {
 export function validateConfig(config: AgentConfig): string[] {
   const errors: string[] = [];
 
-  if (!config.openrouterApiKey) {
-    errors.push("OPENROUTER_API_KEY is required");
+  if (!config.anthropicApiKey) {
+    errors.push("ANTHROPIC_API_KEY is required");
   }
 
   if (!config.walletAddress) {

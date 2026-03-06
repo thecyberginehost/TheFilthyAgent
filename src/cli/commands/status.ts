@@ -20,17 +20,17 @@ export async function statusCommand(): Promise<void> {
 
   const configErrors = validateConfig(config);
 
-  // OpenRouter API Key
-  if (config.openrouterApiKey) {
+  // Anthropic API Key
+  if (config.anthropicApiKey) {
     console.log(
       chalk.green("  ✓ ") +
-        chalk.white("OpenRouter API Key: ") +
-        chalk.gray(config.openrouterApiKey.substring(0, 20) + "...")
+        chalk.white("Anthropic API Key: ") +
+        chalk.gray(config.anthropicApiKey.substring(0, 20) + "...")
     );
   } else {
     console.log(
       chalk.red("  ✗ ") +
-        chalk.white("OpenRouter API Key: ") +
+        chalk.white("Anthropic API Key: ") +
         chalk.red("Not set")
     );
   }
